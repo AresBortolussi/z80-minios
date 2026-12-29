@@ -20,7 +20,8 @@ os> ED NOTE.TXT
 - [Schema elettrico generale, tavola A3](docs/Schema-elettrico-Z80-RevA.png)
 - [Schema di dettaglio, UART e connettori](docs/Schema-elettrico-Z80-RevA-dettaglio.png)
 - [Progetto KiCad modificabile e PDF vettoriale](docs/kicad/)
-- [Repository della suite](https://github.com/AresBortolussi/z80-microsuite)
+- [Versioni pronte da scaricare](https://github.com/AresBortolussi/z80-minios/releases)
+- [Micro Suite: calendario e altri programmi](https://github.com/AresBortolussi/z80-microsuite)
 
 ## ROM di avvio
 
@@ -139,4 +140,4 @@ Il comando esegue l’ERC, esporta la netlist in `build/board.xml` e la confront
 
 ## Fasi successive
 
-Montaggio e collaudo della scheda secondo [HARDWARE.md](HARDWARE.md), prove di scrittura su CompactFlash reali, calendario e posta della micro suite sopra questa interfaccia.
+Montaggio e collaudo della scheda secondo [HARDWARE.md](HARDWARE.md), prove di scrittura su CompactFlash reali, posta locale della [Micro Suite](https://github.com/AresBortolussi/z80-microsuite).
