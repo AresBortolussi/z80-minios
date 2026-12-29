@@ -129,7 +129,7 @@ Gli altri pin di J3 restano aperti. Sul connettore IDE P2 dello SC145 allineare 
 | 16h | Device/Head | Device/Head |
 | 17h | Status | Command |
 
-Il driver usa ATA PIO con LBA28, un settore da 512 byte per operazione e polling con timeout. Dopo il reset attende BSY=0, DRDY=1 e DRQ=0, seleziona il master e ripete l’attesa prima di abilitare la modalità a 8 bit con SET FEATURES EFh, sottofunzione 01h. Attende la fine del comando e verifica ERR prima del primo trasferimento. La ROM usa READ SECTORS 20h e controlla BSY, DRQ, ERR e DF nelle rispettive fasi, compreso lo stato finale del comando. La scrittura è prevista per il micro OS. Richiederà verifiche di stato e il flush quando richiesto e supportato dalla carta. Nessuna dipendenza dal registro Alternate Status. La singola CF va qualificata con dati noti, prova di scrittura su supporto di test e rilettura dopo spegnimento. Una CF che rifiuta il comando a 8 bit rimane fuori dalla configurazione.
+Il driver usa ATA PIO con LBA28, un settore da 512 byte per operazione e polling con timeout. Dopo il reset attende BSY=0, DRDY=1 e DRQ=0, seleziona il master e ripete l’attesa prima di abilitare la modalità a 8 bit con SET FEATURES EFh, sottofunzione 01h. Attende la fine del comando e verifica ERR prima del primo trasferimento. La ROM usa READ SECTORS 20h e controlla BSY, DRQ, ERR e DF nelle rispettive fasi, compreso lo stato finale del comando. MiniOS scrive con WRITE SECTORS 30h, rilegge e confronta ogni settore e invia FLUSH CACHE E7h quando IDENTIFY DEVICE lo dichiara. Nessuna dipendenza dal registro Alternate Status. La singola CF va qualificata con dati noti, prova di scrittura su supporto di test e rilettura dopo spegnimento. Una CF che rifiuta il comando a 8 bit rimane fuori dalla configurazione.
 
 ## 7. Dal banco a una macchina funzionante
 
@@ -139,14 +139,14 @@ Il driver usa ATA PIO con LBA28, un settore da 512 byte per operazione e polling
 4. **RAM.** La ROM esegue il test distruttivo senza usare stack o routine CALL sull'area in prova. La ROM usa 55h, AAh e due pattern separati, byte alto e byte basso dell’indirizzo. Le prove approfondite al banco possono aggiungere walking bit e alias multipli. Dopo il test inizializzare lo stack. Se un pattern fallisce, la ROM emette ! sulla console e si ferma prima di usare lo stack.
 5. **Console.** Installare U7, verificare dal terminale l'inizializzazione della UART. Collegare il terminale a 9600 8N1 disabilitando l'eco locale. Verificare messaggio di avvio, eco reale, righe e caratteri ripetuti. Misurare /CS e /IOR o /IOW al pin UART e confrontare setup, durata e hold con il datasheet.
 6. **Caricamento senza disco.** Inviare un programma di test con lunghezza, CRC e conferma per ogni byte. Verificare che il firmware rifiuti una CRC errata o una lunghezza fuori limite. Il caricamento parte sempre da A000h. Il programma valido deve partire e poter tornare al prompt.
-7. **Disco e UART B.** Sullo SC145 verificare i livelli e i tempi anche su P2 /DIOR e /DIOW. Avviare la ROM con una carta di prova preparata sul computer host e rileggere il settore di boot dopo un ciclo di alimentazione. Il collaudo della scrittura dal micro OS seguirà l'implementazione del driver. Provare avvio con carta scollegata, immagine corrotta e timeout. Collaudare U8 separatamente con loopback o con modem e verificare che la console resti operativa.
+7. **Disco e UART B.** Sullo SC145 verificare i livelli e i tempi anche su P2 /DIOR e /DIOW. Avviare la ROM con una carta di prova preparata sul computer host e rileggere il settore di boot dopo un ciclo di alimentazione. Collaudare poi la scrittura con una carta di prova: `FORMAT`, `COPY`, `CHECK`, spegnimento e di nuovo `CHECK`. Ripetere togliendo l'alimentazione durante una copia. Provare avvio con carta scollegata, immagine corrotta e timeout. Collaudare U8 separatamente con loopback o con modem e verificare che la console resti operativa.
 8. **Registrare l'esito.** Annotare modelli effettivi, tensione, clock, misure dei tempi e riferimento della CF. Compatibilità software e integrità del disco diventano criteri di accettazione dopo il primo avvio.
 
-## 8. Emulatore e software previsto
+## 8. Emulatore e software
 
 L'emulatore implementa la CPU Z80, la ROM in sola lettura, la SRAM volatile, le porte I/O sul byte basso, le due UART indipendenti e il sottoinsieme ATA usato dal driver. Il terminale host rappresenta UART A. Un secondo canale byte-stream può rappresentare il modem. Il disco è un file binario a settori da 512 byte. Per gli ingressi non mappati l'emulatore può restituire FFh come convenzione, mentre sul circuito i pull-up R21–R28 portano alto il bus dati libero dopo il tempo di assestamento. Simulare esplicitamente disco assente, errore e timeout. Il binario di boot deve essere identico su emulatore e scheda.
 
-| RAM | Piano iniziale |
+| RAM | Uso |
 |---|---|
 | 8000h–9FFFh | Kernel, massimo 8 KiB inclusi i dati statici. |
 | A000h–E7FFh | Area del binario applicativo caricato dalla ROM, massimo 18 KiB. |
@@ -156,11 +156,11 @@ L'emulatore implementa la CPU Z80, la ROM in sola lettura, la SRAM volatile, le 
 
 **ROM di avvio.** Contiene reset, diagnostica e un prompt di recupero. Carica in RAM il kernel dalla CF, dopo aver verificato firma di formato con versione, numero di settori e CRC. Il punto d'ingresso è fisso a 8000h. Gli errori portano al prompt seriale. Il caricatore seriale permette di sperimentare e recuperare la macchina prima che il disco funzioni.
 
-**Micro OS.** Singola applicazione in primo piano e shell. Offre console, directory, lettura, scrittura e ritorno alla shell. Una tabella di salti a indirizzo fisso nel kernel, versionata, evita che le app dipendano dalle posizioni delle routine interne. Prima di implementarla fissare convenzioni dei registri, codici d'errore, limiti dei file, layout del volume e comportamento in caso di interruzione durante un salvataggio. Il disco può iniziare con area riservata al kernel e directory a dimensione fissa. Il kernel resta aggiornabile senza cambiare EEPROM.
+**Micro OS.** Singola applicazione in primo piano e shell. Offre console, directory, lettura, scrittura e ritorno alla shell. Una tabella di salti a indirizzo fisso nel kernel, versionata, evita che le app dipendano dalle posizioni delle routine interne. Convenzioni dei registri, codici d'errore e limiti sono in [docs/ABI.md](docs/ABI.md). Il formato del volume e il comportamento in caso di interruzione sono in [docs/FILESYSTEM.md](docs/FILESYSTEM.md). Il kernel resta aggiornabile senza cambiare EEPROM.
 
 **Micro suite.** Tre binari assembly separati, progettati per la stessa ABI. Calendario mensile con data inserita da console e appuntamenti su disco, editor a righe per documenti e posta locale con bozze, entrata e uscita. Il modem è facoltativo per l'uso locale. Per la posta Internet un gateway su Mac o sul modulo può gestire rete, TLS e autenticazione. La UI grafica lato Mac è una fase successiva.
 
-Possiamo scrivere e provare la ROM iniziale, il modello in emulazione e lo scheletro del kernel con questo contratto hardware. Il caricamento da CompactFlash su scheda richiede le prove sul modulo e sulla carta. Per sviluppare le tre app in parallelo ai driver serve prima fissare la versione iniziale dell'ABI e del formato disco.
+ROM, kernel, filesystem ed editor sono provati in emulazione. Lettura e scrittura su CompactFlash richiedono ancora le prove sul modulo e sulla carta.
 
 ## 9. Modelli di riferimento e punti di misura
 

@@ -31,7 +31,7 @@ def main():
             connection.write(b'?')
             wait_for_prompt(
                 connection,
-                'ROM prompt did not answer. Use R at the MiniOS prompt or reset without CF.',
+                'ROM prompt did not answer. Type ROM at the MiniOS prompt or reset without CF.',
                 limit=256,
             )
 

@@ -14,11 +14,28 @@ PROMPT = b'B disk | E echo | L load | G go | M modem | ? help\r\n> '
 
 class CompactFlash:
     def __init__(self, image, stuck=False):
-        self.image = image
+        self.image = bytearray(image)
+        self.incoming = None
+        self.writes = 0
+        self.flushes = 0
         self.registers = bytearray(8)
         self.status = 0x80 if stuck else 0x50
         self.data = deque()
         self.mode_8bit = False
+
+    @property
+    def lba(self):
+        return int.from_bytes(self.registers[3:6], 'little')
+
+    def identity(self):
+        words = bytearray(512)
+        words[120:124] = (len(self.image) // 512).to_bytes(4, 'little')
+        words[166:168] = (0x5000).to_bytes(2, 'little')
+        return words
+
+    def store(self, lba, sector):
+        self.writes += 1
+        self.image[lba * 512:(lba + 1) * 512] = sector
 
     def read(self, register):
         if register == 7:
@@ -31,14 +48,33 @@ class CompactFlash:
         return self.registers[register]
 
     def write(self, register, value):
+        if register == 0 and self.incoming is not None:
+            self.incoming.append(value)
+            if len(self.incoming) == 512:
+                self.store(self.lba, bytes(self.incoming))
+                self.incoming = None
+                self.status = 0x50
+            return
         self.registers[register] = value
         if register != 7:
+            return
+        if value == 0xec:
+            self.data.extend(self.identity())
+            self.status = 0x58
+            return
+        if value == 0xe7:
+            self.flushes += 1
+            self.status = 0x50
             return
         if value == 0xef and self.registers[1] == 1:
             self.mode_8bit = True
             self.status = 0x50
             return
-        lba = int.from_bytes(self.registers[3:6], 'little')
+        lba = self.lba
+        if value == 0x30 and self.mode_8bit and self.registers[2] == 1 and (lba + 1) * 512 <= len(self.image):
+            self.incoming = bytearray()
+            self.status = 0x58
+            return
         if value == 0x20 and self.mode_8bit and self.registers[2] == 1:
             sector = self.image[lba * 512:(lba + 1) * 512]
             if len(sector) == 512:
@@ -70,7 +106,7 @@ class SlowCompactFlash(CompactFlash):
         if register == 7:
             # CLEAR BSY before DRQ to exercise both stages of the read wait.
             self.pending_status.extend([0x80] * 6)
-            if value == 0x20:
+            if value in (0x20, 0xec):
                 self.pending_status.extend([0x50] * 6)
 
 
@@ -258,8 +294,8 @@ def disk_and_modem_test(rom, image):
 
     boot = Board(rom, disk=CompactFlash(image), modem=True)
     boot.until(lambda: boot.tx.endswith(b'os> '))
-    assert b'Z80 MiniOS / CF' in boot.tx
-    boot.rx.extend(b'RM')
+    assert b'Z80 MiniOS' in boot.tx
+    boot.rx.extend(b'ROM\rM')
     boot.until(lambda: b'UART B 9600 8N1' in boot.tx)
     boot.rx.extend(b'AT\r')
     boot.until(lambda: boot.modem_tx == b'AT\r')
@@ -271,7 +307,10 @@ def disk_and_modem_test(rom, image):
     slow_disk = SlowCompactFlash(image)
     slow_boot = Board(rom, disk=slow_disk)
     slow_boot.until(lambda: slow_boot.tx.endswith(b'os> '))
-    assert slow_disk.commands == [0xef, 0x20, 0x20]
+    # Kernel header and sectors, then identification and both directory banks.
+    kernel_sectors = image[4]
+    assert slow_disk.commands[:2 + kernel_sectors] == [0xef] + [0x20] * (1 + kernel_sectors)
+    assert slow_disk.commands[2 + kernel_sectors] == 0xec
 
     blocked_modem = Board(rom, modem=True)
     blocked_modem.modem_tx_blocked = True
@@ -285,7 +324,7 @@ def disk_and_modem_test(rom, image):
     reuse.until(lambda: reuse.tx.endswith(PROMPT))
     upload(b'\x3eZ\xd3\x80\xc9', reuse.exchange)
     reuse.disk = CompactFlash(image)
-    reuse.rx.extend(b'BR')
+    reuse.rx.extend(b'BROM\r')
     reuse.until(lambda: b'os> ' in reuse.tx and reuse.tx.endswith(PROMPT))
     pos = len(reuse.tx)
     reuse.rx.extend(b'G')
@@ -293,19 +332,19 @@ def disk_and_modem_test(rom, image):
     assert reuse.tx[pos:] == PROMPT
 
     invalid = bytearray(image)
-    invalid[-1] ^= 1
+    invalid[512] ^= 1
     max_kernel = b'\xc3\x08\x00' + bytes(8192 - 3)
     maximum = Board(rom, disk=CompactFlash(build_image(max_kernel)))
     maximum.until(lambda: maximum.tx.endswith(PROMPT))
     assert maximum.cpu.memory[0x8000:0xa000] == max_kernel
-    assert b'Z80 MiniOS / CF' not in maximum.tx
+    assert b'Z80 MiniOS' not in maximum.tx
 
     for disk in (CompactFlash(b''), CompactFlash(invalid),
                  CompactFlash(image, stuck=True), FaultyCompactFlash(image, reject_mode=True),
                  FaultyCompactFlash(image)):
         failed = Board(rom, disk=disk)
         failed.until(lambda: failed.tx.endswith(PROMPT))
-        assert b'Z80 MiniOS / CF' not in failed.tx
+        assert b'Z80 MiniOS' not in failed.tx
         failed.rx.extend(b'B')
         failed.until(lambda: b'CF boot failed' in failed.tx)
     pending_disk = CompactFlash(image)
@@ -320,7 +359,10 @@ def disk_and_modem_test(rom, image):
 
 
 def interactive(board, program):
+    import os
+    import select
     import termios
+    import time
     import tty
 
     board.until(lambda: board.tx.endswith((PROMPT, b'os> ')))
@@ -341,11 +383,13 @@ def interactive(board, program):
             sys.stdout.buffer.write(board.tx[shown:])
             sys.stdout.buffer.flush()
             shown = len(board.tx)
-            byte = sys.stdin.buffer.read(1)
-            if not byte:
-                break
-            board.rx.extend(byte)
+            if select.select([fd], [], [], 0)[0]:
+                byte = os.read(fd, 1)
+                if not byte:
+                    break
+                board.rx.extend(b'\r' if byte == b'\n' else byte)
             board.cpu.run()
+            time.sleep(0.005)
     except KeyboardInterrupt:
         print()
     finally:
@@ -365,7 +409,11 @@ def main():
         disk_and_modem_test(rom, Path('build/cf.img').read_bytes())
     else:
         disk = CompactFlash(args.disk.read_bytes()) if args.disk else None
-        interactive(Board(rom, disk=disk), args.load.read_bytes() if args.load else None)
+        try:
+            interactive(Board(rom, disk=disk), args.load.read_bytes() if args.load else None)
+        finally:
+            if disk and disk.writes:
+                args.disk.write_bytes(disk.image)
 
 
 if __name__ == '__main__':

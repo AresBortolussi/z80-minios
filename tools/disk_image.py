@@ -1,11 +1,12 @@
-"""Build the MiniOS raw boot image from a flat kernel binary."""
+"""Build a CompactFlash image: boot area, empty MiniFS volume and initial files."""
 
 import argparse
 import binascii
 from pathlib import Path
 import struct
 
-SECTOR_SIZE = 512
+from minifs import SECTOR as SECTOR_SIZE, Volume
+
 MAX_SECTORS = 16
 
 
@@ -23,8 +24,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('kernel', type=Path)
     parser.add_argument('image', type=Path)
+    parser.add_argument('files', type=Path, nargs='*', help='files to store in the volume')
+    parser.add_argument('--mib', type=int, default=4, choices=range(1, 32), metavar='1-31')
     args = parser.parse_args()
-    args.image.write_bytes(build_image(args.kernel.read_bytes()))
+    image = bytearray(build_image(args.kernel.read_bytes()).ljust(args.mib << 20, b'\0'))
+    volume = Volume.format(image)
+    for path in args.files:
+        volume.write(path.name, path.read_bytes())
+    args.image.write_bytes(image)
 
 
 if __name__ == '__main__':

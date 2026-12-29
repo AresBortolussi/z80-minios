@@ -1,19 +1,32 @@
 # Z80 MiniOS
 
-Bootloader in EEPROM e micro sistema operativo per un computer Z80 a 5 V. Il codice eseguito dallo Z80 è in assembly. I programmi Python girano sul Mac o su un altro computer host.
+Sistema operativo in assembly per un computer Z80 progettato da zero: ROM di avvio, kernel, filesystem che resiste alle interruzioni di corrente, shell e programmi. I programmi Python girano sul computer host.
 
+**Stato:** ROM, sistema operativo ed editor provati in emulazione, schema elettrico verificato con KiCad. La scheda fisica deve ancora essere montata e collaudata.
+
+```text
+Z80 MiniOS 1.0 / CF
+os> DIR
+ED.COM           1087
+INFO.COM          149
+2 files, 4074 KiB in the largest free area
+os> ED NOTE.TXT
+```
+
+- [Interfaccia per i programmi](docs/ABI.md)
+- [Formato del filesystem](docs/FILESYSTEM.md)
 - [Progetto hardware e guida al collaudo](HARDWARE.md)
 - [Manuale illustrato di montaggio e collegamento (.docx)](docs/Manuale-Z80-RevA.docx)
 - [Schema elettrico generale, tavola A3](docs/Schema-elettrico-Z80-RevA.png)
 - [Schema di dettaglio, UART e connettori](docs/Schema-elettrico-Z80-RevA-dettaglio.png)
 - [Progetto KiCad modificabile e PDF vettoriale](docs/kicad/)
-- [Repository della suite](https://github.com/ares-bortolussi-87/z80-microsuite)
+- [Repository della suite](https://github.com/AresBortolussi/z80-microsuite)
 
-## ROM di avvio e primo kernel
+## ROM di avvio
 
-La prima ROM esegue un test distruttivo dei 32 KiB di SRAM dopo il reset, avvia la console seriale e può caricare ed eseguire un binario dal terminale senza disco. Lo stato attuale è verificato in emulazione. La ROM legge una CompactFlash ATA PIO a 8 bit e avvia il primo kernel. La scrittura su disco, il filesystem, l’ABI applicativa e il collaudo fisico sono ancora da completare.
+La prima ROM esegue un test distruttivo dei 32 KiB di SRAM dopo il reset, avvia la console seriale e può caricare ed eseguire un binario dal terminale senza disco. Legge una CompactFlash ATA PIO a 8 bit, verifica il CRC del kernel e lo avvia.
 
-### Compilazione e prova sul Mac
+### Compilazione e prova
 
 Servono Make, Python 3 e [SjASMPlus](https://github.com/z00m128/sjasmplus), verificato con la versione 1.24.1. Se l'assembler si trova fuori dal PATH, passare `SJASMPLUS=/percorso/sjasmplus` a Make.
 
@@ -21,10 +34,12 @@ Servono Make, Python 3 e [SjASMPlus](https://github.com/z00m128/sjasmplus), veri
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 make test PYTHON=.venv/bin/python
-.venv/bin/python tools/emulator.py --load build/hello.bin
+make run PYTHON=.venv/bin/python
 ```
 
-La prova interattiva carica la demo, stampa `HELLO FROM RAM` e torna al prompt. Per aprire la console senza caricare programmi usare `make run PYTHON=.venv/bin/python`. L'emulatore riproduce ROM, RAM e console necessarie per questa fase. Il modello comprende la lettura ATA e il ponte UART B nei test. La temporizzazione elettrica si misura sulla scheda.
+`make run` avvia MiniOS nell'emulatore con la carta `build/cf.img`. Le modifiche ai file vengono salvate nell'immagine all'uscita, con Ctrl-C. `tools/emulator.py --load build/hello.bin` prova invece il caricatore della ROM senza disco. L'emulatore riproduce il comportamento logico; i tempi elettrici si misurano sulla scheda.
+
+Comandi della ROM:
 
 | Comando | Effetto |
 |---|---|
@@ -39,7 +54,7 @@ La prova interattiva carica la demo, stampa `HELLO FROM RAM` e torna al prompt. 
 
 Programmare la AT28C256 con `build/boot.rom` e rileggere i 32768 byte prima di installarla. Seguire la procedura elettrica del manuale e aprire il terminale su UART A a **9600 baud, 8N1**, senza controllo di flusso e con eco locale disattivata. Il banner atteso è `Z80 ROM / RAM OK`. Un solo carattere `!` indica che la verifica della SRAM si è fermata, prima di usare lo stack.
 
-Per provare il caricamento, dal prompt MiniOS premere `R` per tornare alla ROM e poi chiudere il terminale. Con `--go` il caricatore avvia la demo e verifica che ritorni al prompt ROM. Usare il percorso del proprio device seriale.
+Per provare il caricamento, dal prompt MiniOS scrivere `ROM` per tornare alla ROM e poi chiudere il terminale. Con `--go` il caricatore avvia la demo e verifica che ritorni al prompt ROM. Usare il percorso del proprio device seriale.
 
 ```sh
 .venv/bin/python tools/serial_load.py /dev/cu.usbserial-0001 build/hello.bin --go
@@ -53,11 +68,7 @@ La ROM accetta lunghezze da 1 a 18432 byte nell'intervallo A000h–E7FFh. NAK (1
 
 ## Avvio da CompactFlash
 
-```sh
-.venv/bin/python tools/emulator.py --disk build/cf.img
-```
-
-All’accensione si tenta l’avvio dalla CF. Se la verifica fallisce, compare il prompt della ROM. La ROM attende che la CF segnali BSY=0, DRDY=1 e DRQ=0 entro il limite di polling. Se il tentativo termina prima che la carta sia pronta, dal prompt ROM si può riprovare con `B`. Se il disco rimane occupato e `B` fallisce ripetutamente, usare il pulsante RESET per reinizializzare anche la CF. Un avvio riuscito da CF invalida il binario caricato precedentemente via seriale. Il kernel avviato mostra `Z80 MiniOS / CF` e `os>`. `V` mostra la versione, `R` torna alla ROM. `M` si usa dal prompt della ROM.
+All’accensione si tenta l’avvio dalla CF. Se la verifica fallisce, compare il prompt della ROM. La ROM attende che la CF segnali BSY=0, DRDY=1 e DRQ=0 entro il limite di polling. Se il tentativo termina prima che la carta sia pronta, dal prompt ROM si può riprovare con `B`. Se il disco rimane occupato e `B` fallisce ripetutamente, usare il pulsante RESET per reinizializzare anche la CF. Un avvio riuscito da CF invalida il binario caricato precedentemente via seriale. Il kernel avviato mostra `Z80 MiniOS 1.0 / CF` e `os>`. `M` si usa dal prompt della ROM.
 
 | Posizione | Formato |
 |---|---|
@@ -65,11 +76,56 @@ All’accensione si tenta l’avvio dalla CF. Se la verifica fallisce, compare i
 | LBA 0, byte 4 | Numero di settori del kernel, da 1 a 16. |
 | LBA 0, byte 5–6 | CRC-16/CCITT-FALSE little-endian sui settori completi del kernel. |
 | LBA 0, byte 7–511 | Riservato, a zero nel generatore. |
-| LBA 1 in avanti | Kernel assembly con entry a 8000h, riempito a zero fino al prossimo settore. |
+| LBA 1–16 | Kernel con entry a 8000h, riempito a zero fino al prossimo settore. |
+| LBA 32 in avanti | [Volume MiniFS](docs/FILESYSTEM.md). |
 
-`make` genera `build/cf.img`, un’immagine di avvio grezza. Scriverla solo su una CF di prova tramite un lettore e uno strumento di scrittura immagini con verifica. La scrittura parte dal settore zero e sovrascrive i metadati della carta. Il manuale illustra i passaggi.
+`make` genera `build/cf.img`, un’immagine da 4 MiB con il kernel, un volume vuoto e i due programmi di esempio. Su una carta più grande `FORMAT` crea un volume che usa lo spazio disponibile. Scriverla solo su una CF di prova tramite un lettore e uno strumento di scrittura immagini con verifica. La scrittura parte dal settore zero e sovrascrive i metadati della carta. Il manuale illustra i passaggi.
 
-Le tre chiamate ROM usate per la shell iniziale sono `0008h` per tornare alla ROM, `000Bh` per ricevere un byte in A (carry a uno se errore) e `000Eh` per trasmettere il byte in A. Il contratto applicativo del micro OS sarà versionato separatamente.
+## Shell
+
+| Comando | Effetto |
+|---|---|
+| `DIR` | Elenca i file e l'area libera più grande. |
+| `TYPE nome` | Mostra un file. Ctrl-C interrompe. |
+| `COPY da a` | Copia, o sostituisce in un solo passo. |
+| `REN vecchio nuovo`, `DEL nome` | Rinomina, elimina. |
+| `RECV nome [byte]` | Riceve un file con XMODEM-CRC. Con la lunghezza elimina il riempimento finale. |
+| `SEND nome` | Invia un file con XMODEM-CRC. |
+| `CHECK` | Rilegge tutti i file e ne verifica il CRC. |
+| `FORMAT` | Cancella il volume dopo conferma. |
+| `VER`, `HELP`, `ROM` | Versione, aiuto, ritorno alla ROM. |
+| `nome [testo]` | Esegue `NOME.COM` con gli argomenti. |
+
+Programmi inclusi: `ED` è un editor di testo a righe, `INFO` mostra la versione del sistema o la dimensione di un file.
+
+## Scambio di file con il computer
+
+Attraverso la porta seriale, con MiniOS al prompt e il terminale chiuso:
+
+```sh
+.venv/bin/python tools/files.py /dev/cu.usbserial-0001 put lettera.txt
+.venv/bin/python tools/files.py /dev/cu.usbserial-0001 get LETTERA.TXT copia.txt
+```
+
+Direttamente su un'immagine della carta:
+
+```sh
+.venv/bin/python tools/minifs.py build/cf.img put lettera.txt
+.venv/bin/python tools/minifs.py build/cf.img ls
+.venv/bin/python tools/minifs.py build/cf.img check
+```
+
+## Che cosa verificano i test
+
+`make test` esegue la ROM e il kernel reali nell'emulatore e confronta la carta con `tools/minifs.py`, un'implementazione separata dello stesso formato.
+
+- Corrente tolta a ogni scrittura, con settori scritti a metà e con una memoria tampone che perde dati a caso.
+- Scritture che non si rileggono uguali, carta che smette di rispondere, contenuti e directory danneggiati.
+- Sequenze casuali di copie, rinomine ed eliminazioni confrontate con un modello.
+- Trasferimenti con blocchi rovinati, tronchi, ripetuti e interrotti.
+- Limiti dell'interfaccia, programmi difettosi ed editor.
+
+Non coprono i tempi elettrici, il comportamento di una carta specifica e la scheda fisica.
 
 ## Verifica ripetibile dello schema
 
@@ -83,4 +139,4 @@ Il comando esegue l’ERC, esporta la netlist in `build/board.xml` e la confront
 
 ## Fasi successive
 
-Scrittura con verifica di persistenza, formato del volume e interfaccia applicativa. La micro suite potrà usare i servizi del kernel per aprire e salvare documenti, appuntamenti e messaggi.
+Montaggio e collaudo della scheda secondo [HARDWARE.md](HARDWARE.md), prove di scrittura su CompactFlash reali, calendario e posta della micro suite sopra questa interfaccia.

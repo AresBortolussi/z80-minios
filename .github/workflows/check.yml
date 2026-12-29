@@ -1,0 +1,30 @@
+name: Build and test in emulation
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Build SjASMPlus 1.24.1
+        run: |
+          git clone --quiet --depth 1 --branch v1.24.1 --recurse-submodules --shallow-submodules https://github.com/z00m128/sjasmplus.git "$RUNNER_TEMP/sjasmplus"
+          make -C "$RUNNER_TEMP/sjasmplus" -j"$(nproc)"
+      - run: make test SJASMPLUS="$RUNNER_TEMP/sjasmplus/sjasmplus"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: z80-minios
+          path: |
+            build/*.rom
+            build/*.bin
+            build/*.com
+            build/cf.img
