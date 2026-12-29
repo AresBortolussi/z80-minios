@@ -47,5 +47,8 @@ jobs:
         run: |
           cd files
           sha256sum * > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" * --title "Z80 MiniOS ${GITHUB_REF_NAME#v}" \
-            --notes-file ../docs/RELEASE_1.0.md --verify-tag
+          if ! gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --title "Z80 MiniOS ${GITHUB_REF_NAME#v}" \
+              --notes-file ../docs/RELEASE_1.0.md --verify-tag
+          fi
+          gh release upload "$GITHUB_REF_NAME" *
