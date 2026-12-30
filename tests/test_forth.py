@@ -127,6 +127,24 @@ class Forth(unittest.TestCase):
         out = self.m.type('BYE\r', until=OS, frames=20000)
         self.assertTrue(out.endswith(OS))
 
+    def test_include_loads_a_source_file(self):
+        lib = (b': GREET 65 EMIT 66 EMIT ;\n'
+               b': DUPSUM 2DUP + ;\n'
+               b'100 CONSTANT CENTO\n')
+        m = Machine(blank(files={'FORTH.COM': FORTH, 'LIB.FTH': lib}))
+        m.type('FORTH\r', until=BANNER, frames=20000)
+
+        def ev(line):
+            out = m.type(line + '\r', until=OKAY, frames=40000)
+            echo = (line + '\r\n').encode()
+            self.assertTrue(out.startswith(echo), out)
+            return out[len(echo):-len(OKAY)].decode('latin-1')
+
+        self.assertEqual(ev('INCLUDE LIB.FTH'), '')
+        self.assertEqual(ev('GREET'), 'AB')
+        self.assertEqual(ev('3 4 DUPSUM . . .'), '7 4 3 ')
+        self.assertEqual(ev('CENTO .'), '100 ')
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -68,7 +68,7 @@ parole sono riconosciute senza distinzione tra maiuscole e minuscole.
 **Commenti e stringhe:** `( ... )` `\ fino a fine riga` `.( ... )`
 `." ... "` `CHAR` `[CHAR]`
 
-**Sistema:** `WORDS` `EXECUTE` `STATE` `QUIT` `ABORT` `BYE`
+**Sistema:** `WORDS` `EXECUTE` `STATE` `QUIT` `ABORT` `BYE` `INCLUDE nome`
 
 ## Esempi
 
@@ -93,9 +93,10 @@ AVANTI AVANTI   CONTA @ .    \ 2
 - Numeri interi a 16 bit con segno; nessuna doppia precisione né virgola.
 - La divisione e i confronti con segno non gestiscono l'overflow di gamma
   completa (uso normale con numeri piccoli).
-- Non c'è ancora caricamento del sorgente da file: le definizioni si
-  inseriscono dalla console. Il caricamento da file è previsto come passo
-  successivo, insieme alla riscrittura della Micro Suite in Forth.
+- `INCLUDE nome` carica ed esegue un file sorgente dal disco, riga per riga,
+  così le definizioni si possono tenere in un file invece di riscriverle dalla
+  console. Il caricamento non è annidabile: un file incluso non deve a sua
+  volta chiamare `INCLUDE`.
 - La pila di ritorno va tenuta bilanciata nella stessa riga quando si usano
   `>R` e `R>` in modalità interattiva.
 

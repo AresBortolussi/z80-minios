@@ -54,9 +54,18 @@ quit:
 mainloop:
         call refill
         ret c                   ; Ctrl-C at the prompt -> back to the shell
-interpret:
+        call interp_line
+        ld a,(var_state)
+        or a
+        jr nz,mainloop          ; a definition spans more lines: no ok yet
+        ld hl,msg_ok
+        call OS_PUTS
+        jr mainloop
+
+; interpret the tokens of the current line, [toinp,tibend)
+interp_line:
         call parse_word
-        jr c,line_done
+        ret c
         call find_word
         jr c,.try_number
         ld a,(var_state)
@@ -67,11 +76,11 @@ interpret:
         jr nz,.execute
         ld hl,(found_cfa)
         call compile_call
-        jr interpret
+        jr interp_line
 .execute:
         ld hl,(found_cfa)
         call exec_xt
-        jr interpret
+        jr interp_line
 .try_number:
         call parse_number
         jr c,.error
@@ -83,22 +92,15 @@ interpret:
         call compile_call
         pop hl
         call comma_hl
-        jr interpret
+        jr interp_line
 .pushnum:
         call pushhl
-        jr interpret
+        jr interp_line
 .error:
         call print_token
         ld hl,msg_err
         call OS_PUTS
-        jr quit
-line_done:
-        ld a,(var_state)
-        or a
-        jr nz,mainloop
-        ld hl,msg_ok
-        call OS_PUTS
-        jr mainloop
+        jp quit
 
 exec_xt:
         jp (hl)                 ; run xt; its ret returns to exec_xt's caller
@@ -987,6 +989,40 @@ w_quit:
         HEAD "ABORT",0
 w_abort:
         jp quit
+        HEAD "INCLUDE",0
+w_include:
+        call parse_word
+        ret c
+        ld a,(toklen)           ; copy the token as a zero-terminated name
+        ld b,a
+        ld hl,tokbuf
+        ld de,fnamebuf
+.cp:
+        ld a,b
+        or a
+        jr z,.cpz
+        ld a,(hl)
+        ld (de),a
+        inc hl
+        inc de
+        dec b
+        jr .cp
+.cpz:
+        xor a
+        ld (de),a
+        ld hl,fnamebuf
+        call OS_OPEN
+        jr nc,.go
+        call print_token
+        ld hl,msg_err
+        jp OS_PUTS
+.go:
+        call read_file_line
+        push af
+        call interp_line
+        pop af
+        jr nc,.go
+        ret
 
 ; "\" line comment (immediate) -- header written out because the name is awkward.
 _h = $
@@ -1118,6 +1154,45 @@ refill:
         ld hl,tib
         ld (toinp),hl
         or a
+        ret
+
+; read one line of the open file into tib (for INCLUDE). CF set at end of file.
+read_file_line:
+        ld de,tib
+.rl:
+        push de
+        ld hl,onebyte
+        ld bc,1
+        call OS_READ
+        pop de
+        ld a,b
+        or c
+        jr z,.eof
+        ld a,(onebyte)
+        cp 13
+        jr z,.eol
+        cp 10
+        jr z,.eol
+        ld (de),a
+        inc de
+        push de
+        ld hl,tib+TIB_SIZE
+        or a
+        sbc hl,de
+        pop de
+        jr z,.eol              ; line buffer full
+        jr .rl
+.eol:
+        ld (tibend),de
+        ld hl,tib
+        ld (toinp),hl
+        or a
+        ret
+.eof:
+        ld (tibend),de
+        ld hl,tib
+        ld (toinp),hl
+        scf
         ret
 
 ; parse one blank-delimited token into tokbuf/toklen; CF set at end of line.
@@ -1528,6 +1603,8 @@ toklen:      db 0
 loopsp:      dw 0
 dotq_lenp:   dw 0
 cur_cfa:     dw 0
+onebyte:     db 0
+fnamebuf:    ds 14
 
 tib:         ds TIB_SIZE+2
 tokbuf:      ds 40

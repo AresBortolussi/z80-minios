@@ -9,7 +9,7 @@ Z80 MiniOS 1.0 / CF
 os> DIR
 ED.COM           1087
 INFO.COM          149
-FORTH.COM        3198
+FORTH.COM        3349
 3 files, 4074 KiB in the largest free area
 os> FORTH
 ```
