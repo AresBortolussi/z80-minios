@@ -110,3 +110,11 @@ Il comando fa i controlli elettrici di KiCad, esporta i collegamenti in `build/b
 ## Che cosa manca
 
 Prima di tutto montare la scheda, seguendo [HARDWARE.md](HARDWARE.md), e provare a scrivere su CompactFlash vere. Poi vorrei aggiungere la posta locale alla [Micro Suite](https://github.com/AresBortolussi/z80-microsuite).
+
+## Com'è nato
+
+Ho cominciato intorno al 2019. L'ho ripreso nell'estate del 2023, durante un viaggio on the road in Scozia, e di nuovo nel 2026, quando con l'aiuto dell'AI, anche nello scrivere il codice, è diventato il sistema che vedi.
+
+## Licenza
+
+Il codice è qui per essere letto. Per usarlo, copiarlo o partire da qui per altro, [chiedimi prima](LICENSE).
