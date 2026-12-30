@@ -9,11 +9,13 @@ Z80 MiniOS 1.0 / CF
 os> DIR
 ED.COM           1087
 INFO.COM          149
-2 files, 4074 KiB in the largest free area
-os> ED NOTE.TXT
+FORTH.COM        3198
+3 files, 4074 KiB in the largest free area
+os> FORTH
 ```
 
 - [Interfaccia per i programmi](docs/ABI.md)
+- [Forth: interprete completo come programma MiniOS](docs/FORTH.md)
 - [Formato del filesystem](docs/FILESYSTEM.md)
 - [Progetto hardware e guida al collaudo](HARDWARE.md)
 - [Manuale illustrato di montaggio e collegamento (.docx)](docs/Manuale-Z80-RevA.docx)

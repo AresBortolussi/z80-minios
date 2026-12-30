@@ -3,7 +3,7 @@ PYTHON ?= python3
 KICAD_CLI ?= kicad-cli
 export SJASMPLUS
 SCHEMATIC = docs/kicad/Z80-RevA.kicad_sch
-APPS = build/ed.com build/info.com
+APPS = build/ed.com build/info.com build/forth.com
 
 .DELETE_ON_ERROR:
 .PHONY: all test check-hardware run clean
