@@ -241,45 +241,33 @@ La ROM emette comandi ATA solo quando BSY=0, DRDY=1 e DRQ=0. Se DRQ resta alto d
 
 ## 15. Espansione di memoria a banchi (revisione B, opzionale)
 
-Questa sezione descrive un'aggiunta facoltativa che porta altra RAM senza cambiare la mappa vista dal sistema operativo. È documentata come variante testuale rispetto allo schema KiCad della revisione A, che resta la configurazione di riferimento: chi non monta l'espansione non tocca nulla, e il firmware la rileva da solo.
+**Stato:** progetto a tavolino. Il firmware è provato in emulazione. Il circuito non è ancora nello schema KiCad e non è stato montato. La revisione A resta la configurazione di riferimento e funziona senza modifiche: `OS_BANKS` restituisce 0 quando l'espansione manca.
 
-**Principio.** La metà alta `8000h–FFFFh` resta la SRAM fissa da 32 KiB di sempre: kernel, copia della directory, applicazione e stack. La metà bassa `0000h–7FFFh` diventa invece una finestra commutabile. Al reset mostra la EEPROM di avvio, esattamente come oggi, così il primo fetch e il percorso di avvio non cambiano. Dopo l'avvio, il software può mappare in quella finestra uno di più banchi di SRAM da 32 KiB.
+La metà alta `8000h–FFFFh` resta la SRAM di `U3`. La metà bassa `0000h–7FFFh` mostra la EEPROM al reset e, su comando, uno di 16 banchi da 32 KiB presi da una SRAM da 512 KiB.
 
-| Spazio | Reset | Dopo scrittura del latch |
+| Rif. | Componente | Funzione |
 |---|---|---|
-| `0000h–7FFFh` | EEPROM (come rev. A) | EEPROM, oppure uno dei banchi da 32 KiB |
-| `8000h–FFFFh` | SRAM fissa | SRAM fissa (invariata) |
+| U12 | AS6C4008-55PCN, SRAM 512K × 8, PDIP-32 | 16 banchi da 32 KiB. |
+| U13 | SN74HCT273N, PDIP-20 | Registro del banco, azzerato dal reset. |
+| U14 | SN74HCT138N, PDIP-16 | Strobe di scrittura del registro. |
+| U4 | Seconda metà del 74HCT139 già montato | Sceglie EEPROM o banco. |
 
-**Latch di banco.** Un registro di uscita a 8 bit **74HCT273** (`U13`) decodificato in scrittura alla porta I/O `60h`. L'ingresso `/CLR` (pin 1) va al segnale `RESET` alto tramite inverter, così all'accensione il latch vale `00h`. I bit:
+Un condensatore da 100 nF accanto a ciascuno dei tre integrati nuovi.
 
-| Bit | Nome | Funzione |
-|---|---|---|
-| 7 | `MAP` | `0` = EEPROM nella finestra bassa (default al reset); `1` = banco di SRAM. |
-| 3–0 | `BANK` | Numero del banco da 32 KiB (0–15) mappato in `0000h–7FFFh`. |
-| 6–4 | — | Non usati, scrivere `0`. |
+**Registro, porta 60h, sola scrittura.** Il bit 7 (`MAP`) vale 0 per la EEPROM e 1 per la SRAM. I bit 0–3 sono il numero del banco. Gli altri si scrivono a 0. La decodifica usa solo A7–A5, quindi il registro risponde a tutte le porte `60h–7Fh`, che devono restare libere.
 
-Il clock del `273` è lo strobe di scrittura I/O alla porta `60h`, ottenuto combinando `/IO_WR` (da `U9.6`) con la decodifica dell'indirizzo `60h–67h`. Una metà libera di un `74HCT139`, abilitata quando `A7..A5 = 011`, fornisce la selezione; il fronte di salita dello strobe cattura il dato.
+| Integrato | Collegamenti |
+|---|---|
+| U14 | Pin 1, 2, 3 ad A5, A6, A7. Pin 4 a /IORQ, pin 5 a /WR, pin 6 e 16 a +5 V, pin 8 a GND. Il pin 12 (Y3) è basso durante la scrittura e va a U13.11. Le altre uscite restano aperte. |
+| U13 | Pin 1 (/CLR) a /RESET, da U6.4. Pin 11 al clock da U14.12: il dato viene catturato sul fronte di salita, a fine scrittura. D0–D3 ai pin 3, 4, 7, 8 e D7 al pin 18. Pin 13, 14 e 17 a GND. Uscite: 2, 5, 6, 9 = `BANK0–BANK3`, 19 = `MAP`. Pin 20 a +5 V, 10 a GND. |
+| U4, seconda metà | Togliere il pin 15 da +5 V e collegarlo a U4.4. Togliere il pin 14 da GND e collegarlo a `MAP`. Il pin 13 resta a GND. Pin 12 = /CE della EEPROM, verso U2.20, che va scollegato da U4.4. Pin 11 = /CE di U12. |
+| U12 | A0–A14 e D0–D7 sul bus. A15–A18 a `BANK0–BANK3`. /OE a /RD, /WE a /WR, /CE a U4.11. |
 
-**SRAM di espansione.** Una **AS6C4008-55PCN** (`U12`), SRAM 512 Kib × 8 a 5 V in PDIP-32, dà 16 banchi da 32 KiB. `A0–A14` arrivano dalla CPU; `A15–A18` arrivano da `BANK0–BANK3` del latch. `/OE` da `/RD`, `/WE` da `/WR`. Il `/CE` è attivo quando il ciclo è di memoria (`/MREQ` basso), `A15 = 0` e `MAP = 1`.
+Al reset U13 vale 0: `MAP` è basso, la EEPROM è visibile e il primo fetch avviene come nella revisione A. La EEPROM attraversa ora due sezioni di U4. Con il ritardo massimo di 43 ns usato nella sezione 11 la stima passa da 193 a 236 ns, meno di mezzo periodo di clock (271 ns). Va misurata sulla scheda.
 
-**Decodifica della finestra bassa.** Con `A15 = 0` e `/MREQ` basso si attiva un solo `/CE`:
+**Vincolo della console.** Le routine di console della ROM stanno nella finestra bassa e spariscono quando un banco è visibile. Il kernel mappa quindi il banco solo durante una copia, a interrupt disabilitati, con codice che si trova sopra `8000h`. I programmi usano `OS_BANKS`, `OS_BPUT` e `OS_BGET` ([docs/ABI.md](docs/ABI.md)) e non scrivono sulla porta. I banchi sono un deposito di dati, non spazio per eseguire codice.
 
-- `MAP = 0` → `/CE` della EEPROM (`U2`), come nella revisione A.
-- `MAP = 1` → `/CE` della SRAM di espansione (`U12`).
-
-Con `A15 = 1` resta attiva la SRAM fissa (`U3`), senza alcuna modifica. In pratica il segnale `MAP` pilota, insieme ad `A15` già decodificato dal `74HCT139` esistente, una porta che indirizza il `/CE` basso verso `U2` oppure `U12`. Durante i cicli di refresh, con `/RD` e `/WR` inattivi, nessun `/CE` è attivo.
-
-**Vincolo delle routine della ROM.** Le routine di console della ROM (`ROM_PROMPT` a `0008h`, `ROM_GETC` a `000Bh`, `ROM_PUTC` a `000Eh`) vivono nella finestra bassa. Quando `MAP = 1` la EEPROM sparisce e quelle routine non sono raggiungibili. Per questo il kernel mappa un banco solo per la durata di una copia, a interrupt disabilitati, e non chiama mai una routine della ROM mentre un banco è mappato. Il codice che esegue la copia sta sopra `8000h`, nella SRAM fissa, quindi resta sempre presente.
-
-**Interfaccia software.** Il kernel espone i banchi come memoria di deposito, non come spazio eseguibile, tramite tre servizi ABI della versione 1.1 (vedi [docs/ABI.md](docs/ABI.md)):
-
-- `OS_BANKS` rileva l'espansione (scrive e rilegge una firma nel banco 0, poi la ripristina) e restituisce il numero di banchi, `0` se assente.
-- `OS_BPUT` copia dalla RAM fissa a `banco:offset`.
-- `OS_BGET` copia da `banco:offset` alla RAM fissa.
-
-Ciascuna copia mappa il banco, esegue un `LDIR` e rimappa la EEPROM, il tutto a interrupt disabilitati. Un trasferimento che sfora la finestra da 32 KiB (`offset + lunghezza > 8000h`) viene rifiutato con `E_SIZE`. L'emulatore in `tools/emulator.py` modella il latch alla porta `60h` e i 512 KiB bancati; `tests/test_bank.py` verifica conteggio, copia di andata e ritorno e controllo di gamma.
-
-**Montaggio.** L'espansione aggiunge `U12` (AS6C4008), `U13` (74HCT273), l'inverter per `/CLR`, la decodifica della porta `60h` e la porta di multiplexing di `/CE`, più i 100 nF di disaccoppiamento per ogni integrato. Qualificare la SRAM con una prova di scrittura e rilettura banco per banco prima di affidarle dati.
+`OS_BANKS` prova soltanto il primo byte del banco 0 e poi lo ripristina. Dopo il montaggio serve un collaudo che scriva e rilegga tutti i 16 banchi, con un valore diverso in ciascuno, per scoprire linee `BANK` scambiate o interrotte.
 
 ## Riferimenti
 

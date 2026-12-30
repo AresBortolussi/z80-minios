@@ -43,11 +43,11 @@ message: db "Ciao",13,10,0
 | `OS_RENAME` | 803Dh | `HL` = nome attuale, `DE` = nuovo nome | |
 | `OS_DIRENT` | 8040h | `A` = indice 0–62, `HL` = 32 byte | Voce della directory. Il byte 12 vale 0 se è libera. |
 | `OS_STAT` | 8043h | `HL` = nome | `DEHL` = lunghezza in byte. |
-| `OS_BGET` | 8046h | `A` = banco, `HL` = destinazione, `DE` = offset nel banco, `BC` = lunghezza | Copia dalla RAM bancata alla RAM fissa. |
+| `OS_BGET` | 8046h | `A` = banco, `HL` = destinazione, `DE` = offset nel banco, `BC` = lunghezza | Copia dalla RAM bancata alla RAM fissa, da `8000h` in su. |
 | `OS_BPUT` | 8049h | `A` = banco, `HL` = sorgente, `DE` = offset nel banco, `BC` = lunghezza | Copia dalla RAM fissa alla RAM bancata. |
 | `OS_BANKS` | 804Ch | | `A` = numero di banchi da 32 KiB, `0` senza espansione. |
 
-Versione 1.1. I tre servizi finali usano la RAM bancata opzionale della revisione B (vedi [HARDWARE.md](../HARDWARE.md)). `OS_BGET` e `OS_BPUT` restituiscono `E_SIZE` se `offset + lunghezza` supera 32768. Un programma pensato per la 1.0 ignora questi servizi e continua a funzionare; `OS_BANKS` restituisce `0` quando l'espansione non è montata.
+Versione 1.1. I tre servizi finali usano la RAM bancata opzionale della revisione B (vedi [HARDWARE.md](../HARDWARE.md)). `OS_BGET` e `OS_BPUT` restituiscono `E_SIZE` se `offset + lunghezza` supera 32768; una lunghezza zero non copia nulla. Un programma pensato per la 1.0 ignora questi servizi e continua a funzionare; `OS_BANKS` restituisce `0` quando l'espansione non è montata.
 
 I nomi terminano con uno zero o uno spazio. L'ultimo settore di un file viene consegnato solo se il contenuto corrisponde al suo CRC, altrimenti `OS_READ` restituisce `E_CRC`. I byte consegnati dalle chiamate precedenti vanno allora scartati.
 

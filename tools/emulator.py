@@ -156,7 +156,7 @@ class Board:
         if broken_ram:
             self.cpu.mark_addr(0x8000, self.cpu.WRITE_MARK)
 
-    BANK_PORT = 0x60
+    BANK_PORTS = range(0x60, 0x80)             # A7-A5 = 011, only 60h is documented
 
     def _set_bank(self, value):
         """Model the revision B bank latch at port 60h."""
@@ -208,7 +208,7 @@ class Board:
 
     def write_port(self, port, value):
         port &= 0xff
-        if port == self.BANK_PORT:
+        if port in self.BANK_PORTS:
             self._set_bank(value)
             return
         if 0x10 <= port <= 0x17 and self.disk is not None:

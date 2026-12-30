@@ -280,6 +280,7 @@ BANK_COUNT  equ 16              ; 32 KiB banks for a 512 KiB expansion SRAM
 bank_get:
         call bank_range_ok
         ret c
+        jr z,bank_nothing
         ex de,hl               ; HL = bank offset (source), DE = fixed (dest)
         or BANK_MAP
         out (BANK_PORT),a
@@ -293,6 +294,7 @@ bank_get:
 bank_put:
         call bank_range_ok
         ret c
+        jr z,bank_nothing
         or BANK_MAP
         out (BANK_PORT),a
         ldir                   ; (HL) fixed -> (DE) bank window
@@ -301,7 +303,12 @@ bank_put:
         or a
         ret
 
+bank_nothing:                   ; LDIR would take a length of 0 as 65536
+        xor a
+        ret
+
 ; Carry clear when DE (offset) + BC (length) <= 8000h, else carry set, A=E_SIZE.
+; Zero is set when the length is 0.
 bank_range_ok:
         push hl
         ld hl,$8000
@@ -311,8 +318,11 @@ bank_range_ok:
         or a
         sbc hl,bc
         jr c,.bad
+        ld h,a                  ; keep the bank number
+        ld a,b
+        or c                    ; clears carry; zero when there is nothing to do
+        ld a,h
         pop hl
-        or a
         ret
 .bad:
         pop hl
@@ -358,7 +368,7 @@ bank_probe:
         include "xmodem.asm"
 
 banner:
-        db "Z80 MiniOS 1.0 / CF",13,10,0
+        db "Z80 MiniOS 1.1 / CF",13,10,0
 prompt_text:
         db "os> ",0
 extension:

@@ -48,7 +48,8 @@ jobs:
           cd files
           sha256sum * > SHA256SUMS
           if ! gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            version=${GITHUB_REF_NAME#v}
             gh release create "$GITHUB_REF_NAME" --title "Z80 MiniOS ${GITHUB_REF_NAME#v}" \
-              --notes-file ../docs/RELEASE_1.0.md --verify-tag
+              --notes-file "../docs/RELEASE_${version%.*}.md" --verify-tag
           fi
           gh release upload "$GITHUB_REF_NAME" *

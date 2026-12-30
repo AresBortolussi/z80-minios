@@ -1,12 +1,11 @@
 # Forth per MiniOS
 
-`FORTH.COM` è un interprete Forth completo che gira come programma MiniOS,
-nell'area applicativa `A000h–E7FFh`. Si avvia dalla shell con `FORTH` e si
-esce con `BYE`.
+`FORTH.COM` è un interprete e compilatore Forth a 16 bit scritto in assembly per MiniOS. Le definizioni diventano codice Z80 nativo: una serie di `call` che termina con `ret`.
 
 ```text
 os> FORTH
-MiniOS Forth 1.0
+MiniOS Forth 1.1
+ ok
 : QUADRATO DUP * ;
  ok
 7 QUADRATO .
@@ -15,89 +14,89 @@ BYE
 os>
 ```
 
-## Modello di esecuzione
+Un programma vero scritto in questo Forth è il [calendario con appuntamenti](https://github.com/AresBortolussi/z80-microsuite/blob/main/forth/cal.fth) della Micro Suite, che supera gli stessi test della versione in assembly.
 
-L'interprete usa **codice a thread di subroutine** (subroutine-threaded):
-una definizione con `:` compila una sequenza di istruzioni `call` terminate
-da `ret`, e le primitive sono normali subroutine Z80. Non c'è un interprete
-interno separato, quindi il codice compilato è direttamente eseguibile dalla
-CPU.
+## Avvio
 
-| Risorsa | Uso |
+| Comando | Effetto |
 |---|---|
-| `IX` | Puntatore alla pila dei dati, decrescente. |
-| `SP` | Pila di ritorno (la pila del programma MiniOS, `E800h–EFFFh`). |
-| Dizionario | Cresce verso l'alto dalla fine dell'immagine. |
-| Pila dei dati | Cresce verso il basso da `E800h`. |
+| `FORTH` | Apre la console. Si esce con `BYE` o Ctrl-C. |
+| `FORTH FILE.FTH testo` | Interpreta prima il file. `ARGS` restituisce l'indirizzo di ` testo`. |
+| `INCLUDE FILE.FTH` | Interpreta un file dalla console. |
 
-Dizionario e pila dei dati condividono la stessa RAM e si avvicinano l'uno
-all'altra: come nel resto di MiniOS non esiste protezione della memoria.
-Un'intestazione di parola è `link (2) · flag (1) · nome e zero · campo codice`.
-Il token di esecuzione di una parola è l'indirizzo del suo campo codice.
-
-I numeri si interpretano nella base corrente (`BASE`, modificabile con
-`DECIMAL` e `HEX`); un segno `-` iniziale indica un numero negativo. Le
-parole sono riconosciute senza distinzione tra maiuscole e minuscole.
+Le righe di un file arrivano a 117 caratteri. Un file non può includerne un altro. Se una parola del file apre un altro file con `FOPEN`, la lettura del sorgente termina: il comando che avvia un programma va quindi in fondo.
 
 ## Vocabolario
 
-**Pila:** `DUP` `?DUP` `DROP` `SWAP` `OVER` `ROT` `NIP` `TUCK` `2DUP` `2DROP`
-`DEPTH`
+| Gruppo | Parole |
+|---|---|
+| Pila | `DUP` `?DUP` `DROP` `SWAP` `OVER` `ROT` `NIP` `TUCK` `2DUP` `2DROP` `DEPTH` `.S` |
+| Pila di ritorno | `>R` `R>` `R@` |
+| Aritmetica | `+` `-` `*` `/` `MOD` `/MOD` `U/MOD` `1+` `1-` `2*` `2/` `NEGATE` `ABS` `MIN` `MAX` |
+| Logica e confronti | `AND` `OR` `XOR` `INVERT` `=` `<>` `<` `>` `U<` `0=` `0<>` `0<` `0>` `WITHIN` `TRUE` `FALSE` |
+| Memoria | `@` `!` `C@` `C!` `+!` `HERE` `ALLOT` `,` `C,` `CELLS` `CELL+` `MOVE` `FILL` `UNUSED` |
+| Testo | `COUNT` `TYPE` `SCAN` `COMPARE` `CHAR` `[CHAR]` `BL` `S"` `Z"` `."` `.(` |
+| Console | `EMIT` `KEY` `KEY?` `ACCEPT` `CR` `SPACE` `SPACES` `.` `U.` `.R` `U.R` |
+| Basi | `BASE` `DECIMAL` `HEX` |
+| Definizioni | `:` `;` `CONSTANT` `VARIABLE` `CREATE` `DOES>` `IMMEDIATE` `RECURSE` `EXIT` |
+| Compilatore | `[` `]` `LITERAL` `POSTPONE` `COMPILE,` `'` `EXECUTE` `STATE` |
+| Controllo | `IF` `ELSE` `THEN` `BEGIN` `UNTIL` `AGAIN` `WHILE` `REPEAT` `DO` `?DO` `LOOP` `+LOOP` `LEAVE` `UNLOOP` `I` `J` |
+| File | `FOPEN` `FREAD` `FCREATE` `FWRITE` `FCLOSE` `FDELETE` |
+| Banchi di RAM | `BANKS` `BANK@` `BANK!` |
+| Sistema | `WORDS` `INCLUDE` `ARGS` `ABORT` `QUIT` `BYE` `(` `\` |
 
-**Pila di ritorno:** `>R` `R>` `R@`
+Differenze dallo standard da conoscere:
 
-**Aritmetica:** `+` `-` `*` `/` `MOD` `/MOD` `1+` `1-` `2*` `2/` `NEGATE`
-`ABS` `MIN` `MAX`
+- `/`, `MOD` e `/MOD` arrotondano verso il basso: `-7 2 /` dà `-4` e `-7 2 MOD` dà `1`. Per valori senza segno si usa `U/MOD`.
+- `S"` e `Z"` funzionano solo dentro una definizione. `Z"` lascia l'indirizzo di un testo terminato da zero, come lo vuole MiniOS.
+- `ACCEPT ( indirizzo dimensione -- lunghezza )` conta anche lo zero finale nella dimensione e restituisce -1 dopo Ctrl-C.
+- `.R` e `U.R` non aggiungono lo spazio finale.
 
-**Logica e confronto:** `AND` `OR` `XOR` `INVERT` `=` `<>` `<` `>` `U<` `0=`
-`0<`. I confronti lasciano `0` (falso) oppure `-1` (vero).
+### File e banchi
 
-**Memoria:** `@` `!` `C@` `C!` `+!` `HERE` `ALLOT` `,` `C,`
+L'esito `ior` è 0 oppure un [codice di errore di MiniOS](ABI.md#errori).
 
-**Ingresso e uscita:** `EMIT` `KEY` `KEY?` `CR` `SPACE` `SPACES` `BL` `TYPE`
-`COUNT` `.` `U.` `." testo"`
-
-**Base numerica:** `BASE` `DECIMAL` `HEX`
-
-**Definizione e compilazione:** `:` `;` `IMMEDIATE` `'` `[` `]` `LITERAL`
-`CREATE` `VARIABLE` `CONSTANT` `RECURSE`
-
-**Controllo di flusso:** `IF` `ELSE` `THEN` · `BEGIN` `UNTIL` `AGAIN` `WHILE`
-`REPEAT` · `DO` `LOOP` `I`
-
-**Commenti e stringhe:** `( ... )` `\ fino a fine riga` `.( ... )`
-`." ... "` `CHAR` `[CHAR]`
-
-**Sistema:** `WORDS` `EXECUTE` `STATE` `QUIT` `ABORT` `BYE` `INCLUDE nome`
+| Parola | Pila |
+|---|---|
+| `FOPEN` | `( nome -- ior )` |
+| `FREAD` | `( indirizzo dimensione -- letti ior )` |
+| `FCREATE` | `( nome -- ior )` |
+| `FWRITE` | `( indirizzo dimensione -- ior )` |
+| `FCLOSE` | `( -- ior )` pubblica il file scritto |
+| `FDELETE` | `( nome -- ior )` |
+| `BANK@`, `BANK!` | `( indirizzo offset dimensione banco -- ior )` |
 
 ## Esempi
 
 ```forth
-: QUADRATO  DUP * ;
-: FIB   DUP 2 < IF DROP 1 ELSE DUP 1- RECURSE SWAP 2 - RECURSE + THEN ;
-10 FIB .                     \ 89
+: FIB  DUP 2 < IF DROP 1 ELSE DUP 1- RECURSE SWAP 2 - RECURSE + THEN ;
+10 FIB .                                  \ 89
 
-VARIABLE CONTA   0 CONTA !
-: AVANTI   1 CONTA +! ;
-AVANTI AVANTI   CONTA @ .    \ 2
+: ARRAY  CREATE CELLS ALLOT  DOES> SWAP CELLS + ;
+10 ARRAY VOTI   28 3 VOTI !   3 VOTI @ .   \ 28
 
-: STELLE   0 DO 42 EMIT LOOP ;
-5 STELLE                     \ *****
-
-: CONTO-ALLA-ROVESCIA   BEGIN DUP . 1- DUP 0= UNTIL DROP ;
-5 CONTO-ALLA-ROVESCIA        \ 5 4 3 2 1
+: NOTA  Z" NOTA.TXT" FCREATE DROP  S" Ciao" FWRITE DROP  FCLOSE . ;
+NOTA                                      \ 0
 ```
 
-## Limiti attuali
+## Come funziona
 
-- Numeri interi a 16 bit con segno; nessuna doppia precisione né virgola.
-- La divisione e i confronti con segno non gestiscono l'overflow di gamma
-  completa (uso normale con numeri piccoli).
-- `INCLUDE nome` carica ed esegue un file sorgente dal disco, riga per riga,
-  così le definizioni si possono tenere in un file invece di riscriverle dalla
-  console. Il caricamento non è annidabile: un file incluso non deve a sua
-  volta chiamare `INCLUDE`.
-- La pila di ritorno va tenuta bilanciata nella stessa riga quando si usano
-  `>R` e `R>` in modalità interattiva.
+| Risorsa | Uso |
+|---|---|
+| `SP` | Pila di ritorno, quella del programma: `E800h–EFFFh`. |
+| `IX` | Pila dei dati, da `E800h` verso il basso. |
+| Dizionario | Dalla fine del programma verso l'alto. |
+| Pila dei cicli | Separata, fino a otto cicli annidati. |
 
-Il comportamento è verificato in emulazione da `tests/test_forth.py`.
+Un'intestazione contiene il collegamento alla parola precedente, un byte di flag e il nome terminato da zero, poi il codice. Il token di esecuzione è l'indirizzo del codice.
+
+Dopo ogni parola letta l'interprete controlla la pila dei dati e lo spazio libero. Divisione per zero, pila vuota, nomi oltre 31 caratteri, definizioni non bilanciate e memoria esaurita fermano la riga con un messaggio. Una definizione interrotta viene scartata.
+
+## Limiti
+
+- Il controllo della pila avviene tra una parola e l'altra della riga, non dentro una definizione in esecuzione. Come nel resto di MiniOS, `!` può scrivere ovunque.
+- Un ciclo infinito si ferma solo con il reset.
+- `>R` e `R>` devono bilanciarsi nella stessa riga o definizione.
+- Nessuna aritmetica a 32 bit o in virgola mobile.
+
+I test sono in [`tests/test_forth.py`](../tests/test_forth.py).

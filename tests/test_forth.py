@@ -2,6 +2,7 @@
 
 import os
 import pathlib
+import random
 import subprocess
 import sys
 import tempfile
@@ -14,7 +15,7 @@ sys.path.insert(0, str(HERE))
 
 from test_minios import Machine, blank, OS, SJASMPLUS  # noqa: E402
 
-BANNER = b'Forth 1.0\r\n'
+BANNER = b'Forth 1.1\r\n'
 OKAY = b' ok\r\n'
 
 
@@ -126,6 +127,95 @@ class Forth(unittest.TestCase):
     def test_bye_returns_to_shell(self):
         out = self.m.type('BYE\r', until=OS, frames=20000)
         self.assertTrue(out.endswith(OS))
+
+    def fails(self, line, message):
+        """The line must stop with this message and leave a working interpreter."""
+        out = self.m.type(line + '\r', until=message.encode() + b'\r\n', frames=20000)
+        self.assertEqual(self.ev('DEPTH . 1 2 + .'), '0 3 ', out)
+
+    def test_division_is_floored(self):
+        numbers = random.Random(3)
+        pairs = [(-7, 2), (7, -2), (-7, -2), (-32768, 3), (32767, -1), (0, -5), (6, -3), (1, 30000)]
+        pairs += [(numbers.randint(-32768, 32767), numbers.choice((-1, 1)) * numbers.randint(2, 32767))
+                  for _ in range(60)]
+        for a, b in pairs:
+            self.assertEqual(self.ev(f'{a} {b} /MOD . .'), f'{a // b} {a % b} ', (a, b))
+        for a, b in ((50000, 40000), (65535, 32769), (65535, 7)):
+            self.assertEqual(self.ev(f'{a} {b} U/MOD U. U.'), f'{a // b} {a % b} ')
+
+    def test_signed_comparisons_over_the_whole_range(self):
+        for a, b in ((30000, -30000), (-30000, 30000), (-32768, 32767), (5, 5), (-1, 0)):
+            expected = f'{-(a < b)} {-(a > b)} {min(a, b)} {max(a, b)} '
+            self.assertEqual(self.ev(f'{a} {b} < . {a} {b} > . {a} {b} MIN . {a} {b} MAX .'), expected)
+        self.assertEqual(self.ev('5 1 6 WITHIN . 6 1 6 WITHIN . -1 -2 1 WITHIN .'), '-1 0 -1 ')
+
+    def test_errors_leave_a_working_interpreter(self):
+        for line, message in (
+                ('1 0 /', ' division by zero'), ('DROP', ' stack empty'), ('IF', ' only inside a definition'),
+                (': BAD IF ;', ' unbalanced definition'), ('X' * 100, '... too long'),
+                (': ' + 'Y' * 60, '... too long'), ('VARIABLE', ' name missing'), ('30000 ALLOT', ' memory full'),
+                (": BAD ' NOSUCHWORD ;".replace("' ", ''), ' ?')):
+            with self.subTest(line=line):
+                self.setUp()
+                self.fails(line, message)
+        self.fails(': DEEP 1 0 DO RECURSE LOOP ; DEEP', ' too many loops')
+
+    def test_a_failed_definition_is_forgotten(self):
+        before = self.ev('HERE U.')
+        self.m.type(': HALF 1 2 NOSUCHWORD ;\r', until=b' ?\r\n')
+        self.assertEqual(self.ev('HERE U.'), before)
+        self.m.type('HALF\r', until=b'HALF ?\r\n')
+
+    def test_loops(self):
+        self.assertEqual(self.ev(': A 0 0 ?DO I . LOOP 7 . ; A'), '7 ')
+        self.assertEqual(self.ev(': B 10 0 DO I . 3 +LOOP 0 10 DO I . -5 +LOOP ; B'), '0 3 6 9 10 5 0 ')
+        self.assertEqual(self.ev(': C 9 0 DO I 4 = IF LEAVE THEN I . LOOP 8 . ; C'), '0 1 2 3 8 ')
+        self.assertEqual(self.ev(': D 2 0 DO 2 0 DO J . I . LOOP LOOP ; D'), '0 0 0 1 1 0 1 1 ')
+        self.assertEqual(self.ev(': E 9 0 DO I 2 = IF UNLOOP EXIT THEN I . LOOP ; E 5 .'), '0 1 5 ')
+        self.assertEqual(self.ev(': F 0 BEGIN DUP 3 < WHILE DUP . 1+ REPEAT DROP ; F'), '0 1 2 ')
+
+    def test_defining_words(self):
+        self.ev(': ARRAY CREATE CELLS ALLOT DOES> SWAP CELLS + ;')
+        self.ev('4 ARRAY A 4 ARRAY B 11 2 A ! 22 2 B !')
+        self.assertEqual(self.ev('2 A @ . 2 B @ .'), '11 22 ')
+        self.ev(': UNLESS POSTPONE 0= POSTPONE IF ; IMMEDIATE')
+        self.assertEqual(self.ev(': T UNLESS 1 ELSE 2 THEN . ; 0 T 5 T'), '1 2 ')
+
+    def test_memory_and_strings(self):
+        self.ev('CREATE M 20 ALLOT')
+        self.ev(': S S" abcdef" ; S M SWAP MOVE')
+        self.assertEqual(self.ev('M M 2 + 6 MOVE M 8 TYPE'), 'ababcdef')
+        self.assertEqual(self.ev('M 2 + M 6 MOVE M 6 TYPE'), 'abcdef')
+        self.assertEqual(self.ev('S CHAR d SCAN TYPE'), 'def')
+        self.assertEqual(self.ev(': U S" abd" ; S U COMPARE . U S COMPARE . S S COMPARE .'), '-1 1 0 ')
+        self.assertEqual(self.ev('42 6 .R -42 6 .R 12345 3 .R'), '    42   -4212345')
+
+    def test_files(self):
+        self.ev(': NAME Z" OUT.TXT" ; : TEXT S" saved by Forth" ; CREATE B 32 ALLOT')
+        self.assertEqual(self.ev('NAME FCREATE . TEXT FWRITE . FCLOSE .'), '0 0 0 ')
+        self.assertEqual(self.m.volume.read('OUT.TXT'), b'saved by Forth')
+        self.assertEqual(self.ev('NAME FOPEN . B 32 FREAD . B SWAP TYPE'), '0 0 saved by Forth')
+        self.assertEqual(self.ev('NAME FDELETE . NAME FOPEN .'), '0 3 ')
+
+    def test_banked_memory(self):
+        self.ev('CREATE B 16 ALLOT : T S" banked" ;')
+        self.assertEqual(self.ev('BANKS . T 100 SWAP 5 BANK! . B 100 6 5 BANK@ . B 6 TYPE'), '16 0 0 banked')
+
+    def run_file(self, source, line=b'FORTH A.FTH one two\r', until=OS):
+        m = Machine(blank(files={'FORTH.COM': FORTH, 'A.FTH': source}))
+        return m, m.type(line.decode(), until=until, frames=20000)
+
+    def test_command_line_file_and_arguments(self):
+        _, out = self.run_file(b': Z>S DUP 99 0 SCAN DROP OVER - ;\r\n4 0 DO\nARGS Z>S TYPE BYE\n'.replace(b'4 0 DO\n', b''))
+        self.assertIn(b' one two', out.split(b'1.1\r\n')[1])
+
+    def test_error_inside_a_file_stops_the_file(self):
+        m, out = self.run_file(b'1 .\nNOSUCHWORD\n2 .\n', until=b'NOSUCHWORD ?\r\n')
+        self.assertTrue(m.type('\x03', until=OS).endswith(OS))      # Ctrl-C leaves at once
+        self.assertNotIn(b'2 ', out)
+
+    def test_nested_include_is_refused(self):
+        self.run_file(b'INCLUDE A.FTH\n', until=b' INCLUDE inside INCLUDE\r\n')
 
     def test_include_loads_a_source_file(self):
         lib = (b': GREET 65 EMIT 66 EMIT ;\n'

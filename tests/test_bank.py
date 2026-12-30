@@ -94,6 +94,28 @@ class Banking(unittest.TestCase):
         out = m.run('ROUND')
         self.assertEqual(out, '16\r\nOK\r\n')
 
+    def test_empty_copy_does_nothing(self):
+        code = program('''
+        ld a,1
+        ld hl,buf
+        ld de,0
+        ld bc,0
+        call OS_BPUT
+        jr c,bad
+        ld a,1
+        ld hl,buf
+        ld de,0
+        ld bc,0
+        call OS_BGET
+        jr c,bad
+        ld hl,good
+        jp OS_PUTS
+bad:    ret
+good:   db "OK",13,10,0
+buf:    ds 2
+''')
+        self.assertEqual(Machine(blank(files={'EMPTY.COM': code})).run('EMPTY'), 'OK\r\n')
+
     def test_offset_length_is_checked(self):
         m = Machine(blank(files={'RANGE.COM': RANGE}))
         out = m.run('RANGE')

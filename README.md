@@ -1,21 +1,21 @@
 # Z80 MiniOS
 
-Sistema operativo in assembly per un computer Z80 progettato da zero: ROM di avvio, kernel, filesystem che resiste alle interruzioni di corrente, shell e programmi. I programmi Python girano sul computer host.
+Sistema operativo in assembly per un computer Z80 progettato da zero: ROM di avvio, kernel, filesystem che resiste alle interruzioni di corrente, shell, editor e un compilatore Forth. I programmi Python girano sul computer host.
 
-**Stato:** ROM, sistema operativo ed editor provati in emulazione, schema elettrico verificato con KiCad. La scheda fisica deve ancora essere montata e collaudata.
+**Stato:** ROM, sistema operativo, editor e Forth provati in emulazione, schema elettrico verificato con KiCad. La scheda fisica deve ancora essere montata e collaudata.
 
 ```text
-Z80 MiniOS 1.0 / CF
+Z80 MiniOS 1.1 / CF
 os> DIR
 ED.COM           1087
 INFO.COM          149
-FORTH.COM        3349
-3 files, 4074 KiB in the largest free area
+FORTH.COM        5053
+3 files, 4069 KiB in the largest free area
 os> FORTH
 ```
 
 - [Interfaccia per i programmi](docs/ABI.md)
-- [Forth: interprete completo come programma MiniOS](docs/FORTH.md)
+- [Forth: uso, vocabolario e funzionamento](docs/FORTH.md)
 - [Formato del filesystem](docs/FILESYSTEM.md)
 - [Progetto hardware e guida al collaudo](HARDWARE.md)
 - [Manuale illustrato di montaggio e collegamento (.docx)](docs/Manuale-Z80-RevA.docx)
@@ -71,7 +71,7 @@ La ROM accetta lunghezze da 1 a 18432 byte nell'intervallo A000h–E7FFh. NAK (1
 
 ## Avvio da CompactFlash
 
-All’accensione si tenta l’avvio dalla CF. Se la verifica fallisce, compare il prompt della ROM. La ROM attende che la CF segnali BSY=0, DRDY=1 e DRQ=0 entro il limite di polling. Se il tentativo termina prima che la carta sia pronta, dal prompt ROM si può riprovare con `B`. Se il disco rimane occupato e `B` fallisce ripetutamente, usare il pulsante RESET per reinizializzare anche la CF. Un avvio riuscito da CF invalida il binario caricato precedentemente via seriale. Il kernel avviato mostra `Z80 MiniOS 1.0 / CF` e `os>`. `M` si usa dal prompt della ROM.
+All’accensione si tenta l’avvio dalla CF. Se la verifica fallisce, compare il prompt della ROM. La ROM attende che la CF segnali BSY=0, DRDY=1 e DRQ=0 entro il limite di polling. Se il tentativo termina prima che la carta sia pronta, dal prompt ROM si può riprovare con `B`. Se il disco rimane occupato e `B` fallisce ripetutamente, usare il pulsante RESET per reinizializzare anche la CF. Un avvio riuscito da CF invalida il binario caricato precedentemente via seriale. Il kernel avviato mostra `Z80 MiniOS 1.1 / CF` e `os>`. `M` si usa dal prompt della ROM.
 
 | Posizione | Formato |
 |---|---|
