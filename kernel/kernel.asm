@@ -61,7 +61,7 @@ v       equ vars
 
         org $8000
         jp cold
-        db "MOS1",1,0
+        db "MOS1",1,1
         defs $8010-$,0
         jp finished             ; EXIT
         jp ROM_GETC
@@ -81,6 +81,9 @@ v       equ vars
         jp file_rename
         jp file_entry
         jp file_stat
+        jp bank_get
+        jp bank_put
+        jp bank_probe
 
 cold:
         di
@@ -259,6 +262,93 @@ run:
 .size:
         ld a,E_SIZE
         scf
+        ret
+
+; ---------------------------------------------------------------------------
+; Banked RAM expansion (optional, revision B hardware; see HARDWARE.md).
+; A write-only latch at port BANK_PORT maps one 32 KiB RAM bank over the
+; 0000h-7FFFh window when bit 7 is set, or the boot EEPROM when it is clear.
+; The ROM console routines live in that window, so the kernel only pages a
+; bank in for the duration of a copy, with interrupts off, and never calls
+; a ROM routine while a bank is mapped.
+; ---------------------------------------------------------------------------
+BANK_PORT   equ $60
+BANK_MAP    equ $80             ; bit 7: 1 = banked RAM, 0 = EEPROM
+BANK_COUNT  equ 16              ; 32 KiB banks for a 512 KiB expansion SRAM
+
+; OS_BGET: copy BC bytes from bank A, offset DE, into fixed RAM at HL.
+bank_get:
+        call bank_range_ok
+        ret c
+        ex de,hl               ; HL = bank offset (source), DE = fixed (dest)
+        or BANK_MAP
+        out (BANK_PORT),a
+        ldir
+        xor a
+        out (BANK_PORT),a
+        or a
+        ret
+
+; OS_BPUT: copy BC bytes from fixed RAM at HL into bank A, offset DE.
+bank_put:
+        call bank_range_ok
+        ret c
+        or BANK_MAP
+        out (BANK_PORT),a
+        ldir                   ; (HL) fixed -> (DE) bank window
+        xor a
+        out (BANK_PORT),a
+        or a
+        ret
+
+; Carry clear when DE (offset) + BC (length) <= 8000h, else carry set, A=E_SIZE.
+bank_range_ok:
+        push hl
+        ld hl,$8000
+        or a
+        sbc hl,de
+        jr c,.bad
+        or a
+        sbc hl,bc
+        jr c,.bad
+        pop hl
+        or a
+        ret
+.bad:
+        pop hl
+        ld a,E_SIZE
+        scf
+        ret
+
+; OS_BANKS: return A = number of banks that respond (0 if no expansion).
+; Writes a two-byte signature to bank 0 and restores it; non-destructive.
+bank_probe:
+        ld a,BANK_MAP          ; map bank 0
+        out (BANK_PORT),a
+        ld a,($0000)
+        ld c,a                 ; save original byte
+        ld a,$a5
+        ld ($0000),a
+        ld a,($0000)
+        cp $a5
+        jr nz,.none
+        ld a,$5a
+        ld ($0000),a
+        ld a,($0000)
+        cp $5a
+        jr nz,.none
+        ld a,c
+        ld ($0000),a           ; restore
+        xor a
+        out (BANK_PORT),a
+        ld a,BANK_COUNT
+        ret
+.none:
+        ld a,c
+        ld ($0000),a
+        xor a
+        out (BANK_PORT),a
+        xor a                  ; 0 banks
         ret
 
         include "console.asm"

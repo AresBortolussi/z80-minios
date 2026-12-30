@@ -239,6 +239,48 @@ Acquisire TP1 (+5 V), TP3 (CLK), TP4 (/RESET) e, se possibile, U11.1 (/POR). Pro
 
 La ROM emette comandi ATA solo quando BSY=0, DRDY=1 e DRQ=0. Se DRQ resta alto da un trasferimento precedente, la ROM ritorna al prompt senza scrivere nuovi comandi. Se B continua a fallire, premere RESET per riavviare CPU e scheda CF. Una prova in emulazione confronta il comportamento con una carta che mantiene DRQ alto.
 
+## 15. Espansione di memoria a banchi (revisione B, opzionale)
+
+Questa sezione descrive un'aggiunta facoltativa che porta altra RAM senza cambiare la mappa vista dal sistema operativo. È documentata come variante testuale rispetto allo schema KiCad della revisione A, che resta la configurazione di riferimento: chi non monta l'espansione non tocca nulla, e il firmware la rileva da solo.
+
+**Principio.** La metà alta `8000h–FFFFh` resta la SRAM fissa da 32 KiB di sempre: kernel, copia della directory, applicazione e stack. La metà bassa `0000h–7FFFh` diventa invece una finestra commutabile. Al reset mostra la EEPROM di avvio, esattamente come oggi, così il primo fetch e il percorso di avvio non cambiano. Dopo l'avvio, il software può mappare in quella finestra uno di più banchi di SRAM da 32 KiB.
+
+| Spazio | Reset | Dopo scrittura del latch |
+|---|---|---|
+| `0000h–7FFFh` | EEPROM (come rev. A) | EEPROM, oppure uno dei banchi da 32 KiB |
+| `8000h–FFFFh` | SRAM fissa | SRAM fissa (invariata) |
+
+**Latch di banco.** Un registro di uscita a 8 bit **74HCT273** (`U13`) decodificato in scrittura alla porta I/O `60h`. L'ingresso `/CLR` (pin 1) va al segnale `RESET` alto tramite inverter, così all'accensione il latch vale `00h`. I bit:
+
+| Bit | Nome | Funzione |
+|---|---|---|
+| 7 | `MAP` | `0` = EEPROM nella finestra bassa (default al reset); `1` = banco di SRAM. |
+| 3–0 | `BANK` | Numero del banco da 32 KiB (0–15) mappato in `0000h–7FFFh`. |
+| 6–4 | — | Non usati, scrivere `0`. |
+
+Il clock del `273` è lo strobe di scrittura I/O alla porta `60h`, ottenuto combinando `/IO_WR` (da `U9.6`) con la decodifica dell'indirizzo `60h–67h`. Una metà libera di un `74HCT139`, abilitata quando `A7..A5 = 011`, fornisce la selezione; il fronte di salita dello strobe cattura il dato.
+
+**SRAM di espansione.** Una **AS6C4008-55PCN** (`U12`), SRAM 512 Kib × 8 a 5 V in PDIP-32, dà 16 banchi da 32 KiB. `A0–A14` arrivano dalla CPU; `A15–A18` arrivano da `BANK0–BANK3` del latch. `/OE` da `/RD`, `/WE` da `/WR`. Il `/CE` è attivo quando il ciclo è di memoria (`/MREQ` basso), `A15 = 0` e `MAP = 1`.
+
+**Decodifica della finestra bassa.** Con `A15 = 0` e `/MREQ` basso si attiva un solo `/CE`:
+
+- `MAP = 0` → `/CE` della EEPROM (`U2`), come nella revisione A.
+- `MAP = 1` → `/CE` della SRAM di espansione (`U12`).
+
+Con `A15 = 1` resta attiva la SRAM fissa (`U3`), senza alcuna modifica. In pratica il segnale `MAP` pilota, insieme ad `A15` già decodificato dal `74HCT139` esistente, una porta che indirizza il `/CE` basso verso `U2` oppure `U12`. Durante i cicli di refresh, con `/RD` e `/WR` inattivi, nessun `/CE` è attivo.
+
+**Vincolo delle routine della ROM.** Le routine di console della ROM (`ROM_PROMPT` a `0008h`, `ROM_GETC` a `000Bh`, `ROM_PUTC` a `000Eh`) vivono nella finestra bassa. Quando `MAP = 1` la EEPROM sparisce e quelle routine non sono raggiungibili. Per questo il kernel mappa un banco solo per la durata di una copia, a interrupt disabilitati, e non chiama mai una routine della ROM mentre un banco è mappato. Il codice che esegue la copia sta sopra `8000h`, nella SRAM fissa, quindi resta sempre presente.
+
+**Interfaccia software.** Il kernel espone i banchi come memoria di deposito, non come spazio eseguibile, tramite tre servizi ABI della versione 1.1 (vedi [docs/ABI.md](docs/ABI.md)):
+
+- `OS_BANKS` rileva l'espansione (scrive e rilegge una firma nel banco 0, poi la ripristina) e restituisce il numero di banchi, `0` se assente.
+- `OS_BPUT` copia dalla RAM fissa a `banco:offset`.
+- `OS_BGET` copia da `banco:offset` alla RAM fissa.
+
+Ciascuna copia mappa il banco, esegue un `LDIR` e rimappa la EEPROM, il tutto a interrupt disabilitati. Un trasferimento che sfora la finestra da 32 KiB (`offset + lunghezza > 8000h`) viene rifiutato con `E_SIZE`. L'emulatore in `tools/emulator.py` modella il latch alla porta `60h` e i 512 KiB bancati; `tests/test_bank.py` verifica conteggio, copia di andata e ritorno e controllo di gamma.
+
+**Montaggio.** L'espansione aggiunge `U12` (AS6C4008), `U13` (74HCT273), l'inverter per `/CLR`, la decodifica della porta `60h` e la porta di multiplexing di `/CE`, più i 100 nF di disaccoppiamento per ogni integrato. Qualificare la SRAM con una prova di scrittura e rilettura banco per banco prima di affidarle dati.
+
 ## Riferimenti
 
 - [Microchip MCP120/130](https://ww1.microchip.com/downloads/en/DeviceDoc/11184d.pdf)
@@ -260,6 +302,7 @@ La ROM emette comandi ATA solo quando BSY=0, DRDY=1 e DRQ=0. Se DRQ resta alto d
 - [Zilog Z8400/Z84C00, piedinatura e timing](https://www.radiomag.com.de/datasheets/ps0178-19386.pdf)
 - [Microchip AT28C256, tabella dei pin PDIP](https://ww1.microchip.com/downloads/aemDocuments/documents/MPD/ProductDocuments/DataSheets/AT28C256-Industrial-Grade-256-Kbit-Paged-Parallel-EEPROM-Data-Sheet-DS20006386.pdf)
 - [Alliance AS6C62256, pinout](https://www.alldatasheet.com/html-pdf/200995/ALSC/AS6C62256/202/2/AS6C62256.html)
-- [TI SN74HCT139](https://www.ti.com/product/SN74HCT139) · [TI SN74HCT138](https://www.ti.com/product/SN74HCT138) · [TI SN74HCT14](https://www.ti.com/product/SN74HCT14) · [TI SN74HCT32](https://www.ti.com/product/SN74HCT32)
+- [TI SN74HCT139](https://www.ti.com/product/SN74HCT139) · [TI SN74HCT138](https://www.ti.com/product/SN74HCT138) · [TI SN74HCT14](https://www.ti.com/product/SN74HCT14) · [TI SN74HCT32](https://www.ti.com/product/SN74HCT32) · [TI SN74HCT273](https://www.ti.com/product/SN74HCT273)
+- [Alliance AS6C4008, SRAM 512K × 8 per l'espansione a banchi (rev. B)](https://www.alliancememory.com/wp-content/uploads/pdf/AS6C4008.pdf)
 - [NXP SC16C550B, DIP-40 e interfaccia host](https://www.nxp.com/docs/en/data-sheet/SC16C550B.pdf)
 - [Small Computer Central SC145, schema, distinta e file PCB](https://smallcomputercentral.com/rcbus/sc100-series/sc145-compact-flash-rc2014/) · [Bus RC2014](https://smallcomputercentral.com/rc2014-bus/specification-rc2014-bus/) · [Scelta e alimentazione dell'adattatore](https://smallcomputercentral.com/articles/compact-flash-adapter/)

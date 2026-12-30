@@ -459,10 +459,10 @@ class Transfers(unittest.TestCase):
 @unittest.skipUnless(SJASMPLUS, 'sjasmplus is not available')
 class Applications(unittest.TestCase):
     def test_interface_header(self):
-        self.assertEqual(KERNEL[3:9], b'MOS1\x01\x00')
+        self.assertEqual(KERNEL[3:9], b'MOS1\x01\x01')
         listing = (ROOT / 'include/minios.inc').read_text()
         addresses = [int(value, 16) for value in re.findall(r'^OS_\w+\s+equ \$(80[1-9a-f]\w)', listing, re.M)]
-        self.assertEqual(addresses, list(range(0x8010, 0x8046, 3)))
+        self.assertEqual(addresses, list(range(0x8010, 0x804f, 3)))
         for address in addresses:
             self.assertEqual(KERNEL[address - 0x8000], 0xc3)
 
@@ -625,7 +625,7 @@ buffer:
 
     def test_info(self):
         machine = Machine(blank(files={'INFO.COM': (BUILD / 'info.com').read_bytes(), 'A': b'x' * 700}))
-        self.assertEqual(machine.run('info'), 'MiniOS interface 1.0\r\n')
+        self.assertEqual(machine.run('info'), 'MiniOS interface 1.1\r\n')
         self.assertEqual(machine.run('info a'), '700 bytes\r\n')
         self.assertIn('not available', machine.run('info b'))
 

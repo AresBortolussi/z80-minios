@@ -22,6 +22,10 @@ OS_DELETE   equ $803a           ; HL = name
 OS_RENAME   equ $803d           ; HL = old name, DE = new name
 OS_DIRENT   equ $8040           ; A = index 0-62, HL = 32-byte buffer
 OS_STAT     equ $8043           ; HL = name; DEHL = length in bytes
+; --- version 1.1: optional banked RAM expansion (see HARDWARE.md) ---
+OS_BGET     equ $8046           ; A=bank, HL=dest, DE=bank offset, BC=length
+OS_BPUT     equ $8049           ; A=bank, HL=source, DE=bank offset, BC=length
+OS_BANKS    equ $804c           ; A = number of 32 KiB banks (0 if no expansion)
 
 E_NOFS      equ 1               ; no valid volume
 E_IO        equ 2               ; the card failed or timed out

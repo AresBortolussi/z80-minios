@@ -135,6 +135,10 @@ class Board:
             raise ValueError('EEPROM image must contain 32768 bytes')
         self.cpu = z80.Z80Machine()
         self.cpu.set_memory_block(0, rom)
+        self.rom = bytes(rom)
+        self.bank_ram = bytearray(16 * 0x8000)   # revision B expansion (512 KiB)
+        self.map_rom = True
+        self.cur_bank = 0
         self.rx = deque()
         self.tx = bytearray()
         self.uart = bytearray(8)
@@ -152,11 +156,32 @@ class Board:
         if broken_ram:
             self.cpu.mark_addr(0x8000, self.cpu.WRITE_MARK)
 
+    BANK_PORT = 0x60
+
+    def _set_bank(self, value):
+        """Model the revision B bank latch at port 60h."""
+        if value & 0x80:                       # map a RAM bank over 0000h-7FFFh
+            bank = value & 0x0f
+            if self.map_rom or bank != self.cur_bank:
+                base = bank * 0x8000
+                self.cpu.set_memory_block(0, self.bank_ram[base:base + 0x8000])
+                self.cpu.mark_addrs(0, 0x8000, self.cpu.WRITE_MARK)
+            self.map_rom = False
+            self.cur_bank = bank
+        else:                                  # map the EEPROM back
+            if not self.map_rom:
+                self.cpu.set_memory_block(0, self.rom)
+                self.cpu.mark_addrs(0, 0x8000, self.cpu.WRITE_MARK)
+            self.map_rom = True
+
     def write_memory(self, address, value):
         if address >= 0x8000:
             if self.broken_ram and address == 0x8000:
                 value &= 0xfe
             self.cpu.memory[address] = value
+        elif not self.map_rom:                 # write into the mapped RAM bank
+            self.cpu.memory[address] = value
+            self.bank_ram[self.cur_bank * 0x8000 + address] = value
 
     def read_port(self, port):
         port &= 0xff
@@ -183,6 +208,9 @@ class Board:
 
     def write_port(self, port, value):
         port &= 0xff
+        if port == self.BANK_PORT:
+            self._set_bank(value)
+            return
         if 0x10 <= port <= 0x17 and self.disk is not None:
             self.disk.write(port - 0x10, value)
             return
