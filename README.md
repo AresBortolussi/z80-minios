@@ -1,8 +1,10 @@
 # Z80 MiniOS
 
-Sistema operativo in assembly per un computer Z80 progettato da zero: ROM di avvio, kernel, filesystem che resiste alle interruzioni di corrente, shell, editor e un compilatore Forth. I programmi Python girano sul computer host.
+Il sistema operativo di un computer Z80 che sto progettando da zero. È scritto tutto in assembly: la ROM che lo avvia, il kernel, i file su CompactFlash, i comandi, un editor e un Forth.
 
-**Stato:** ROM, sistema operativo, editor e Forth provati in emulazione, schema elettrico verificato con KiCad. La scheda fisica deve ancora essere montata e collaudata.
+Per ora gira nell'emulatore, dove tutto funziona, anche togliendo la corrente nel mezzo di un salvataggio. La scheda è disegnata in KiCad, ma devo ancora montarla.
+
+*In English: the operating system for a Z80 computer I'm designing from scratch, all in assembly: boot ROM, kernel, files on CompactFlash, a shell, an editor and a Forth. For now it runs in the emulator, and survives a power cut in the middle of a save. The board is drawn in KiCad and still has to be built.*
 
 ```text
 Z80 MiniOS 1.1 / CF
@@ -13,8 +15,6 @@ FORTH.COM        5053
 3 files, 4069 KiB in the largest free area
 os> FORTH
 ```
-
-> **In English:** an operating system in Z80 assembly for a computer designed from scratch: boot ROM, crash-safe filesystem, shell, editor and Forth compiler. Tested in emulation, including power failures at every write. The board is designed in KiCad and still has to be built.
 
 [![Schema elettrico della scheda, revisione A](docs/Schema-elettrico-Z80-RevA.png)](docs/kicad/Z80-RevA.pdf)
 
@@ -39,7 +39,7 @@ make test PYTHON=.venv/bin/python
 make run PYTHON=.venv/bin/python
 ```
 
-`make run` avvia MiniOS nell'emulatore con la carta `build/cf.img`. Le modifiche ai file vengono salvate nell'immagine all'uscita, con Ctrl-C. `tools/emulator.py --load build/hello.bin` prova invece il caricatore della ROM senza disco. L'emulatore riproduce il comportamento logico; i tempi elettrici si misurano sulla scheda.
+`make run` avvia MiniOS nell'emulatore con la carta `build/cf.img`. Le modifiche ai file vengono salvate nell'immagine all'uscita, con Ctrl-C. `tools/emulator.py --load build/hello.bin` prova invece il caricatore della ROM senza disco. L'emulatore non riproduce i tempi dei segnali: quelli si vedranno sulla scheda.
 
 ## Shell
 
@@ -75,19 +75,19 @@ Direttamente su un'immagine della carta:
 .venv/bin/python tools/minifs.py build/cf.img check
 ```
 
-## Che cosa verificano i test
+## I test
 
-`make test` esegue la ROM e il kernel reali nell'emulatore e confronta la carta con `tools/minifs.py`, un'implementazione separata dello stesso formato.
+`make test` fa girare la ROM e il kernel veri nell'emulatore, poi rilegge la carta con `tools/minifs.py`, un programma separato che conosce lo stesso formato. In pratica cerco di metterlo in difficoltà:
 
-- Corrente tolta a ogni scrittura, con settori scritti a metà e con una memoria tampone che perde dati a caso.
-- Scritture che non si rileggono uguali, carta che smette di rispondere, contenuti e directory danneggiati.
-- Sequenze casuali di copie, rinomine ed eliminazioni confrontate con un modello.
-- Trasferimenti con blocchi rovinati, tronchi, ripetuti e interrotti.
-- Limiti dell'interfaccia, programmi difettosi ed editor.
+- tolgo la corrente a ogni scrittura, anche con un settore scritto a metà o con la carta che perde quello che aveva in memoria;
+- faccio rileggere dati diversi da quelli scritti, rovino file e directory, faccio smettere la carta di rispondere;
+- copio, rinomino e cancello a caso, confrontando ogni volta con un modello;
+- interrompo e rovino i trasferimenti dalla seriale;
+- lancio programmi sbagliati e porto l'editor ai suoi limiti.
 
-Non coprono i tempi elettrici, il comportamento di una carta specifica e la scheda fisica.
+Restano fuori i tempi elettrici e le stranezze delle singole carte: per quelli serve la scheda.
 
-## Verifica ripetibile dello schema
+## Controllare lo schema
 
 Con KiCad 10, dalla radice del repository:
 
@@ -95,7 +95,7 @@ Con KiCad 10, dalla radice del repository:
 make check-hardware KICAD_CLI=/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli
 ```
 
-Il comando esegue l’ERC, esporta la netlist in `build/board.xml` e la confronta con le piedinature e la decodifica della revisione A. L’ERC e il confronto verificano i collegamenti. I margini elettrici e i tempi si controllano al banco.
+Il comando fa i controlli elettrici di KiCad, esporta i collegamenti in `build/board.xml` e li confronta con quelli che mi aspetto per la revisione A. Dice se i fili vanno al posto giusto; tensioni e tempi si misurano al banco.
 
 ## Struttura
 
@@ -107,6 +107,6 @@ Il comando esegue l’ERC, esporta la netlist in `build/board.xml` e la confront
 | `tests/` | Prove su ROM e kernel veri nell'emulatore. |
 | `docs/` | Documentazione, schemi e progetto KiCad. |
 
-## Fasi successive
+## Che cosa manca
 
-Montaggio e collaudo della scheda secondo [HARDWARE.md](HARDWARE.md), prove di scrittura su CompactFlash reali, posta locale della [Micro Suite](https://github.com/AresBortolussi/z80-microsuite).
+Prima di tutto montare la scheda, seguendo [HARDWARE.md](HARDWARE.md), e provare a scrivere su CompactFlash vere. Poi vorrei aggiungere la posta locale alla [Micro Suite](https://github.com/AresBortolussi/z80-microsuite).
